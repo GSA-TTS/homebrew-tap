@@ -12,12 +12,11 @@ on:
   pull_request:
     paths:
       - "Formula/acq.rb"
+      - "Formula/microsandbox-acq*.rb"
       - ".github/workflows/update-acq-formula.yml"
       - ".github/workflows/formula-checks.yml"
       - "scripts/update-formula.rb"
-      - "test/fixtures/acq.pre.rb"
-      - "test/fixtures/acq.post.rb"
-      - "test/test_update_formula.rb"
+      - "test/**"
   workflow_dispatch: {}
 
 permissions:
@@ -44,11 +43,17 @@ jobs:
       - name: Run updater transformation tests
         run: ruby test/test_update_formula.rb
 
+      - name: Reject formula DSL-time platform aborts
+        run: ruby test/test_formula_dsl.rb
+
+      - name: Load every formula for every Homebrew OS and architecture tag
+        run: brew ruby test/load_formula_tags.rb
+
       # -----------------------------------------------------------------------
       # 2. brew style + brew audit --strict on a disposable local tap
       #
-      # We create a temporary tap, copy the committed fixture formula (post-
-      # transform) into it, run the checks by fully qualified formula name, and
+      # Copy the whole tap's formulae plus the post-transform acq fixture. Load
+      # every tag just as brew tap does, retain the existing fixture checks, and
       # tear everything down regardless of pass/fail.
       #
       # brew install / brew test are intentionally omitted: the fixture URLs are
@@ -63,9 +68,18 @@ jobs:
           brew tap-new "${TAP_NAME}"
           brew trust "${TAP_NAME}"
           TAP_DIR=$(brew --repository "${TAP_NAME}")
+          install -m 0644 Formula/*.rb "${TAP_DIR}/Formula/"
           install -m 0644 test/fixtures/acq.post.rb "${TAP_DIR}/Formula/acq.rb"
-          git -C "${TAP_DIR}" add Formula/acq.rb
-          git -C "${TAP_DIR}" commit -q -m "fixture formula"
+
+      - name: brew tap-style load (whole disposable tap, all tags)
+        run: brew readall --aliases acq-ci-fixture/tap
+
+      - name: brew style (microsandbox formulae)
+        run: |
+          set -euo pipefail
+          for formula in Formula/microsandbox-acq*.rb; do
+            brew style "acq-ci-fixture/tap/$(basename "${formula}" .rb)"
+          done
 
       - name: brew style (fixture formula)
         run: |

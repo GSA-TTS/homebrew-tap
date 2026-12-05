@@ -41,13 +41,17 @@ class MicrosandboxAcqAT073 < Formula
            "the linked default is microsandbox-acq"
 
   on_macos do
+    depends_on arch: :arm64
+
     on_arm do
       url "https://github.com/superradcompany/microsandbox/releases/download/v#{version}/microsandbox-darwin-aarch64.tar.gz"
       sha256 "4c1c4ec07bedb9eddbbdbfe93fe45d57c5fddc1ddcee87d00c17dace185a45c1"
     end
 
     on_intel do
-      odie "microsandbox requires Apple Silicon (M1+). x86_64 macOS is not supported."
+      # Keep a URL for Intel tag evaluation; the requirement prevents installation.
+      url "https://github.com/superradcompany/microsandbox/releases/download/v#{version}/microsandbox-darwin-aarch64.tar.gz"
+      sha256 "4c1c4ec07bedb9eddbbdbfe93fe45d57c5fddc1ddcee87d00c17dace185a45c1"
     end
   end
 

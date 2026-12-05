@@ -17,18 +17,18 @@ class MicrosandboxAcq < Formula
   version "0.7.7"
   license "Apache-2.0"
 
-  # Both formulae own bin/msb, so Homebrew cannot link both.
-  conflicts_with "superradcompany/tap/microsandbox",
-                 because: "both install the msb binary"
-
   on_macos do
+    depends_on arch: :arm64
+
     on_arm do
       url "https://github.com/superradcompany/microsandbox/releases/download/v#{version}/microsandbox-darwin-aarch64.tar.gz"
       sha256 "eed5faa16217ad375ad9a4eb5e819656baeab8ccde0d3ab7e79c4af49319d403"
     end
 
     on_intel do
-      odie "microsandbox requires Apple Silicon (M1+). x86_64 macOS is not supported."
+      # Keep a URL for Intel tag evaluation; the requirement prevents installation.
+      url "https://github.com/superradcompany/microsandbox/releases/download/v#{version}/microsandbox-darwin-aarch64.tar.gz"
+      sha256 "eed5faa16217ad375ad9a4eb5e819656baeab8ccde0d3ab7e79c4af49319d403"
     end
   end
 
@@ -43,6 +43,10 @@ class MicrosandboxAcq < Formula
       sha256 "b3cc4a5e3f52dfdd938a6f67ac4a9a959ddfe304bab56de4964044b8613f01bb"
     end
   end
+
+  # Both formulae own bin/msb, so Homebrew cannot link both.
+  conflicts_with "superradcompany/tap/microsandbox",
+                 because: "both install the msb binary"
 
   def install
     # Keep msb and its private libkrunfw together in libexec, then expose msb on
