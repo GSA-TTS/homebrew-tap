@@ -12,9 +12,9 @@
 # The suite proves:
 #   1. Full transformation matches the committed post fixture (golden-file test)
 #   2. Transformation is idempotent (run twice -> same output)
-#   3. Partial wheelhouse resource state fails closed
+#   3. Orphan legacy x86-64 resource (no arm64) fails closed
 #   4. Partial scripts install state fails closed
-#   5. Partial wheelhouse staging state fails closed
+#   5. Orphan legacy x86-64 staging (no arm64) fails closed
 #   6. Partial wrapper state fails closed
 #   7. Missing ONE asset (arm64 URL absent) -> no-op (asset-check gate; updater
 #      not invoked - tested via the workflow shell guard, not the ruby script)
@@ -22,6 +22,8 @@
 #      The "missing asset -> no-op" gate is the workflow-level assets_ready check
 #      (tested here by verifying ENV.fetch raises on a missing key).
 #   8. No trailing whitespace in the generated output
+#   9. Only the arm64 wheelhouse is generated (Intel macOS is unsupported)
+#  10. A legacy formula with arm64 + x86-64 wheelhouses is migrated to arm64 only
 
 require "minitest/autorun"
 require "tmpdir"
@@ -39,17 +41,13 @@ TAG                     = "v9.9.9-fixture"
 TARBALL_URL             = "https://github.com/GSA-TTS/agentic-coding-quickstart/archive/refs/tags/#{TAG}.tar.gz"
 SHA256                  = "a" * 64
 WHEELHOUSE_ARM64_URL    = "https://github.com/GSA-TTS/agentic-coding-quickstart/releases/download/#{TAG}/provider-input-validator-wheelhouse-macos-arm64.tar.gz"
-WHEELHOUSE_X86_64_URL   = "https://github.com/GSA-TTS/agentic-coding-quickstart/releases/download/#{TAG}/provider-input-validator-wheelhouse-macos-x86_64.tar.gz"
 WHEELHOUSE_ARM64_SHA256  = "b" * 64
-WHEELHOUSE_X86_64_SHA256 = "c" * 64
 
 FULL_ENV = {
   "TARBALL_URL"             => TARBALL_URL,
   "SHA256"                  => SHA256,
   "WHEELHOUSE_ARM64_URL"    => WHEELHOUSE_ARM64_URL,
-  "WHEELHOUSE_X86_64_URL"   => WHEELHOUSE_X86_64_URL,
   "WHEELHOUSE_ARM64_SHA256" => WHEELHOUSE_ARM64_SHA256,
-  "WHEELHOUSE_X86_64_SHA256"=> WHEELHOUSE_X86_64_SHA256,
   "TAG"                     => TAG,
 }.freeze
 
@@ -140,15 +138,15 @@ class TestUpdateFormula < Minitest::Test
   end
 
   # -------------------------------------------------------------------------
-  # Test 3: Partial wheelhouse resource state fails closed
+  # Test 3: Orphan legacy x86-64 resource (no arm64) fails closed
   # -------------------------------------------------------------------------
   def test_partial_wheelhouse_resource_aborts
-    # Inject only the arm64 resource block, not the x86-64 one.
+    # Inject only the legacy x86-64 resource block, not the arm64 one.
     partial = pre_formula.sub(
       /\n  license .+\n/,
       "\n  license \"CC0-1.0\"\n\n" \
-      "  resource \"provider-input-validator-wheelhouse-arm64\" do\n" \
-      "    url \"https://example.com/arm64.tar.gz\"\n" \
+      "  resource \"provider-input-validator-wheelhouse-x86-64\" do\n" \
+      "    url \"https://example.com/x86_64.tar.gz\"\n" \
       "    sha256 \"#{"d" * 64}\"\n" \
       "  end\n"
     )
@@ -177,14 +175,14 @@ class TestUpdateFormula < Minitest::Test
   end
 
   # -------------------------------------------------------------------------
-  # Test 5: Partial wheelhouse staging state fails closed
+  # Test 5: Orphan legacy x86-64 staging (no arm64 staging) fails closed
   # -------------------------------------------------------------------------
   def test_partial_wheelhouse_staging_aborts
     # Start from the already-transformed formula so scripts are present.
-    # Inject arm64 staging but not x86-64 staging.
+    # Replace arm64 staging with x86-64 staging only.
     partial = post_formula.sub(
-      /    resource\("provider-input-validator-wheelhouse-x86-64"\)\.stage do\n.*?    end\n/m,
-      ""
+      /    resource\("provider-input-validator-wheelhouse-arm64"\)\.stage do\n(.*?)macos-arm64(.*?)    end\n/m,
+      "    resource(\"provider-input-validator-wheelhouse-x86-64\").stage do\n\\1macos-x86_64\\2    end\n"
     )
     _output, exit_status, _stdout, stderr = run_updater_with_output(partial)
     refute_equal 0, exit_status, "Expected non-zero exit on partial wheelhouse staging state"
@@ -240,6 +238,72 @@ class TestUpdateFormula < Minitest::Test
 
     assert_empty violations,
       "Trailing whitespace found in generated formula:\n#{violations.join("\n")}"
+  end
+
+  # -------------------------------------------------------------------------
+  # Test 9: Only the arm64 wheelhouse is generated
+  # -------------------------------------------------------------------------
+  def test_generates_arm64_wheelhouse_only
+    result, exit_status = run_updater(pre_formula)
+    assert_equal 0, exit_status
+    assert_includes result, 'resource "provider-input-validator-wheelhouse-arm64"'
+    refute_match(/x86[-_]64/, result)
+  end
+
+  # -------------------------------------------------------------------------
+  # Test 10: Legacy two-wheelhouse formula (as in acq 4.2.1) is migrated
+  # -------------------------------------------------------------------------
+  def test_legacy_x86_wheelhouse_is_removed
+    legacy = post_formula.sub(
+      /(  resource "provider-input-validator-wheelhouse-arm64" do.*?^  end\n)/m,
+      "\\1\n  resource \"provider-input-validator-wheelhouse-x86-64\" do\n" \
+      "    url \"https://example.com/x86_64.tar.gz\"\n" \
+      "    sha256 \"#{"c" * 64}\"\n" \
+      "  end\n"
+    ).sub(
+      /(    resource\("provider-input-validator-wheelhouse-arm64"\)\.stage do\n.*?    end\n)/m,
+      "\\1    resource(\"provider-input-validator-wheelhouse-x86-64\").stage do\n" \
+      "      (libexec/\"scripts/provider-input-validator-wheelhouse/macos-x86_64\").install Dir[\"*\"]\n" \
+      "    end\n"
+    )
+    assert_match(/x86-64/, legacy, "Legacy fixture construction failed")
+
+    result, exit_status = run_updater(legacy)
+    assert_equal 0, exit_status
+    assert_equal post_formula, result
+  end
+
+  def test_legacy_x86_wheelhouse_variants_are_removed
+    x86_resource = "  resource \"provider-input-validator-wheelhouse-x86-64\" do\n" \
+                   "    url \"https://example.com/x86_64.tar.gz\"\n" \
+                   "    sha256 \"#{"c" * 64}\"\n" \
+                   "  end\n"
+    x86_stage = "    resource(\"provider-input-validator-wheelhouse-x86-64\").stage do\n" \
+                "      (libexec/\"scripts/provider-input-validator-wheelhouse/macos-x86_64\").install Dir[\"*\"]\n" \
+                "    end\n"
+    arm_resource = /  resource "provider-input-validator-wheelhouse-arm64" do.*?^  end\n/m
+    arm_stage = /    resource\("provider-input-validator-wheelhouse-arm64"\)\.stage do\n.*?    end\n/m
+
+    variants = {
+      "no blank line" => post_formula.sub(arm_resource) { |m| m + x86_resource }.sub(arm_stage) { |m| m + x86_stage },
+      "x86-64 first" => post_formula.sub(arm_resource) { |m| x86_resource + "\n" + m }.sub(arm_stage) { |m| x86_stage + m },
+    }
+    variants.each do |name, legacy|
+      assert_match(/x86-64/, legacy, "#{name}: legacy fixture construction failed")
+      result, exit_status = run_updater(legacy)
+      assert_equal 0, exit_status, name
+      assert_equal post_formula, result, name
+    end
+  end
+
+  def test_legacy_x86_resource_without_x86_staging_is_migrated
+    legacy = post_formula.sub(/(  resource "provider-input-validator-wheelhouse-arm64" do.*?^  end\n)/m) do |m|
+      "#{m}\n  resource \"provider-input-validator-wheelhouse-x86-64\" do\n" \
+      "    url \"https://example.com/x86_64.tar.gz\"\n    sha256 \"#{"c" * 64}\"\n  end\n"
+    end
+    result, exit_status = run_updater(legacy)
+    assert_equal 0, exit_status
+    assert_equal post_formula, result
   end
 
   def test_homebrew_dependency_and_wrapper_style_order

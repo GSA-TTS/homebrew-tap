@@ -12,18 +12,18 @@
 #   TARBALL_URL                - new source tarball URL
 #   SHA256                     - sha256 of the source tarball
 #   WHEELHOUSE_ARM64_URL       - URL for the arm64 wheelhouse archive
-#   WHEELHOUSE_X86_64_URL      - URL for the x86_64 wheelhouse archive
 #   WHEELHOUSE_ARM64_SHA256    - sha256 of the arm64 wheelhouse archive
-#   WHEELHOUSE_X86_64_SHA256   - sha256 of the x86_64 wheelhouse archive
 #   TAG                        - release tag, used in success message only
+#
+# Only the macOS arm64 wheelhouse is packaged: Intel macOS is unsupported
+# upstream (no macos-x86_64 wheelhouse is published) and microsandbox-acq
+# requires arm64. A legacy x86-64 resource/staging block is removed.
 
 path                   = ENV.fetch("FORMULA_PATH",                "Formula/acq.rb")
 tarball_url            = ENV.fetch("TARBALL_URL")
 sha256                 = ENV.fetch("SHA256")
 wheelhouse_arm64_url   = ENV.fetch("WHEELHOUSE_ARM64_URL")
-wheelhouse_x86_64_url  = ENV.fetch("WHEELHOUSE_X86_64_URL")
 wheelhouse_arm64_sha256  = ENV.fetch("WHEELHOUSE_ARM64_SHA256")
-wheelhouse_x86_64_sha256 = ENV.fetch("WHEELHOUSE_X86_64_SHA256")
 tag                    = ENV.fetch("TAG", "(unknown)")
 
 formula = File.read(path)
@@ -47,25 +47,24 @@ resources = <<~RESOURCE
     url "#{wheelhouse_arm64_url}"
     sha256 "#{wheelhouse_arm64_sha256}"
   end
-
-  resource "provider-input-validator-wheelhouse-x86-64" do
-    url "#{wheelhouse_x86_64_url}"
-    sha256 "#{wheelhouse_x86_64_sha256}"
-  end
 RESOURCE
 
 arm_resource = formula.include?('resource "provider-input-validator-wheelhouse-arm64"')
 x86_resource = formula.include?('resource "provider-input-validator-wheelhouse-x86-64"')
-abort("FATAL: partial wheelhouse resource state in #{path}") unless arm_resource == x86_resource
+abort("FATAL: partial wheelhouse resource state (legacy x86-64 resource without arm64) in #{path}") if x86_resource && !arm_resource
 
 # Indent resource block: only prepend spaces on non-empty lines to avoid trailing whitespace.
 indented_resources = resources.each_line.map { |l| l.chomp.empty? ? "\n" : "  #{l}" }.join.strip + "\n"
 
 if arm_resource
   formula.sub!(
-    /  resource "provider-input-validator-wheelhouse-arm64" do.*?^  end\s+  resource "provider-input-validator-wheelhouse-x86-64" do.*?^  end\n/m,
+    /  resource "provider-input-validator-wheelhouse-arm64" do.*?^  end\n/m,
     "  #{indented_resources}"
-  ) || abort("FATAL: Could not replace existing wheelhouse resource blocks in #{path}")
+  ) || abort("FATAL: Could not replace existing wheelhouse resource block in #{path}")
+  if x86_resource
+    formula.sub!(/^  resource "provider-input-validator-wheelhouse-x86-64" do.*?^  end\n/m, "") ||
+      abort("FATAL: Could not remove legacy x86-64 wheelhouse resource in #{path}")
+  end
 else
   formula.sub!(/\n  license .+\n/, "\n  license \"CC0-1.0\"\n\n  #{indented_resources}") ||
     abort("FATAL: Could not find 'license' line to inject resource blocks in #{path}")
@@ -96,7 +95,12 @@ end
 
 arm_stage = formula.include?('resource("provider-input-validator-wheelhouse-arm64").stage')
 x86_stage = formula.include?('resource("provider-input-validator-wheelhouse-x86-64").stage')
-abort("FATAL: partial wheelhouse staging state in #{path}") unless arm_stage == x86_stage
+abort("FATAL: partial wheelhouse staging state (legacy x86-64 staging without arm64) in #{path}") if x86_stage && !arm_stage
+
+if x86_stage
+  formula.sub!(/    resource\("provider-input-validator-wheelhouse-x86-64"\)\.stage do\n.*?^    end\n/m, "") ||
+    abort("FATAL: Could not remove legacy x86-64 wheelhouse staging in #{path}")
+end
 
 unless arm_stage
   formula.sub!(
@@ -104,9 +108,6 @@ unless arm_stage
     "\\1" +
     %(    resource("provider-input-validator-wheelhouse-arm64").stage do\n) +
     %(      (libexec/"scripts/provider-input-validator-wheelhouse/macos-arm64").install Dir["*"]\n) +
-    %(    end\n) +
-    %(    resource("provider-input-validator-wheelhouse-x86-64").stage do\n) +
-    %(      (libexec/"scripts/provider-input-validator-wheelhouse/macos-x86_64").install Dir["*"]\n) +
     %(    end\n)
   ) || abort("FATAL: Could not inject wheelhouse staging blocks in #{path}")
 end

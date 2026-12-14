@@ -54,14 +54,12 @@ jobs:
           version="${tag#v}"
           tarball_url="https://github.com/GSA-TTS/agentic-coding-quickstart/archive/refs/tags/${tag}.tar.gz"
           wheelhouse_arm64_url="https://github.com/GSA-TTS/agentic-coding-quickstart/releases/download/${tag}/provider-input-validator-wheelhouse-macos-arm64.tar.gz"
-          wheelhouse_x86_64_url="https://github.com/GSA-TTS/agentic-coding-quickstart/releases/download/${tag}/provider-input-validator-wheelhouse-macos-x86_64.tar.gz"
 
           {
             echo "tag=${tag}"
             echo "version=${version}"
             echo "tarball_url=${tarball_url}"
             echo "wheelhouse_arm64_url=${wheelhouse_arm64_url}"
-            echo "wheelhouse_x86_64_url=${wheelhouse_x86_64_url}"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Verify required wheelhouse release assets
@@ -70,7 +68,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
           WHEELHOUSE_ARM64_URL: ${{ steps.release.outputs.wheelhouse_arm64_url }}
-          WHEELHOUSE_X86_64_URL: ${{ steps.release.outputs.wheelhouse_x86_64_url }}
         run: |
           set -euo pipefail
 
@@ -80,14 +77,9 @@ jobs:
           # HTTP 302 redirects are followed; 404/non-2xx means the asset is absent.
           arm64_status="$(curl --head --location --silent --output /dev/null \
             --write-out '%{http_code}' "${WHEELHOUSE_ARM64_URL}")"
-          x86_64_status="$(curl --head --location --silent --output /dev/null \
-            --write-out '%{http_code}' "${WHEELHOUSE_X86_64_URL}")"
 
           if [ "${arm64_status}" != "200" ]; then
             missing="${missing} provider-input-validator-wheelhouse-macos-arm64.tar.gz (HTTP ${arm64_status})"
-          fi
-          if [ "${x86_64_status}" != "200" ]; then
-            missing="${missing} provider-input-validator-wheelhouse-macos-x86_64.tar.gz (HTTP ${x86_64_status})"
           fi
 
           if [ -n "${missing}" ]; then
@@ -95,7 +87,7 @@ jobs:
             echo "Missing:${missing}" >&2
             echo "assets_ready=false" >> "${GITHUB_OUTPUT}"
           else
-            echo "Both wheelhouse assets confirmed available for ${TAG}."
+            echo "Wheelhouse asset confirmed available for ${TAG}."
             echo "assets_ready=true" >> "${GITHUB_OUTPUT}"
           fi
 
@@ -117,13 +109,10 @@ jobs:
         if: steps.wheelhouse_check.outputs.assets_ready == 'true'
         env:
           WHEELHOUSE_ARM64_URL: ${{ steps.release.outputs.wheelhouse_arm64_url }}
-          WHEELHOUSE_X86_64_URL: ${{ steps.release.outputs.wheelhouse_x86_64_url }}
         run: |
           set -euo pipefail
           curl --fail --location --silent --show-error "${WHEELHOUSE_ARM64_URL}" --output validator-wheelhouse-arm64.tar.gz
-          curl --fail --location --silent --show-error "${WHEELHOUSE_X86_64_URL}" --output validator-wheelhouse-x86_64.tar.gz
           echo "arm64_sha256=$(sha256sum validator-wheelhouse-arm64.tar.gz | cut -d ' ' -f 1)" >> "${GITHUB_OUTPUT}"
-          echo "x86_64_sha256=$(sha256sum validator-wheelhouse-x86_64.tar.gz | cut -d ' ' -f 1)" >> "${GITHUB_OUTPUT}"
 
       - name: Update formula
         if: steps.wheelhouse_check.outputs.assets_ready == 'true'
@@ -132,9 +121,7 @@ jobs:
           TARBALL_URL: ${{ steps.release.outputs.tarball_url }}
           SHA256: ${{ steps.tarball.outputs.sha256 }}
           WHEELHOUSE_ARM64_URL: ${{ steps.release.outputs.wheelhouse_arm64_url }}
-          WHEELHOUSE_X86_64_URL: ${{ steps.release.outputs.wheelhouse_x86_64_url }}
           WHEELHOUSE_ARM64_SHA256: ${{ steps.wheelhouses.outputs.arm64_sha256 }}
-          WHEELHOUSE_X86_64_SHA256: ${{ steps.wheelhouses.outputs.x86_64_sha256 }}
         run: |
           set -euo pipefail
           test -f Formula/acq.rb
@@ -154,15 +141,16 @@ jobs:
 
           errors = []
 
-          # 1. depends_on :macos must be present — macOS-only wheelhouses/python.
+          # 1. depends_on :macos must be present — macOS-only wheelhouse/python.
           if "depends_on :macos" not in formula:
               errors.append("FAIL: 'depends_on :macos' not found in generated formula")
 
-          # 2. Both wheelhouse resource blocks must be present (no partial state).
-          has_arm = 'resource "provider-input-validator-wheelhouse-arm64"' in formula
-          has_x86 = 'resource "provider-input-validator-wheelhouse-x86-64"' in formula
-          if has_arm != has_x86:
-              errors.append(f"FAIL: partial wheelhouse resource state (arm64={has_arm}, x86-64={has_x86})")
+          # 2. Only the arm64 wheelhouse resource may be present: Intel macOS is
+          #    unsupported and no macos-x86_64 wheelhouse is published.
+          if 'resource "provider-input-validator-wheelhouse-arm64"' not in formula:
+              errors.append("FAIL: arm64 wheelhouse resource not found in generated formula")
+          if "wheelhouse-x86-64" in formula or "macos-x86_64" in formula:
+              errors.append("FAIL: unsupported x86_64 wheelhouse reference found in generated formula")
 
           # 3. No trailing whitespace on any line — covers blank separator between resource blocks.
           for i, line in enumerate(formula.splitlines(True), 1):
@@ -239,9 +227,9 @@ jobs:
 
           Verification:
           - Resolved release tag from GSA-TTS/agentic-coding-quickstart
-          - Confirmed both wheelhouse assets available (HTTP 200) before download
-          - Downloaded the GitHub release source tarball and both wheelhouse archives
-          - Recomputed sha256 for all three locally in this workflow
+          - Confirmed the macOS arm64 wheelhouse asset available (HTTP 200) before download
+          - Downloaded the GitHub release source tarball and the arm64 wheelhouse archive
+          - Recomputed sha256 for the source tarball and the arm64 wheelhouse locally in this workflow
           - Updated \`Formula/acq.rb\`
           EOF
 
