@@ -2,8 +2,8 @@ class Acq < Formula
   desc "Run AI coding agents inside a federally-configured sandbox"
   homepage "https://github.com/GSA-TTS/agentic-coding-quickstart"
 
-  url "https://github.com/GSA-TTS/agentic-coding-quickstart/archive/refs/tags/v4.2.1.tar.gz"
-  sha256 "956c9591ff715077d5858349165b1fcfe6e5ca221b2c5b79cc0f4d48bf8666a2"
+  url "https://github.com/GSA-TTS/agentic-coding-quickstart/archive/refs/tags/v4.3.0.tar.gz"
+  sha256 "2187810769395a79eb6ec5d53aaa92cb52068d53c329090a39ec4df6bf0b1b19"
 
   license "CC0-1.0"
 
@@ -12,8 +12,8 @@ class Acq < Formula
   depends_on "python@3.13"
 
   resource "provider-input-validator-wheelhouse-arm64" do
-    url "https://github.com/GSA-TTS/agentic-coding-quickstart/releases/download/v4.2.1/provider-input-validator-wheelhouse-macos-arm64.tar.gz"
-    sha256 "94dbaa2feac8b2adb46a94881b56396a9785ae80e8b4a1eb28abf1b6db4cb475"
+    url "https://github.com/GSA-TTS/agentic-coding-quickstart/releases/download/v4.3.0/provider-input-validator-wheelhouse-macos-arm64.tar.gz"
+    sha256 "1297221cf159dfe551671a3505d042b0b7d0ce76df7cccaeb772962707758f9c"
   end
 
   def install
