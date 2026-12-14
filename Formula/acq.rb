@@ -16,20 +16,12 @@ class Acq < Formula
     sha256 "94dbaa2feac8b2adb46a94881b56396a9785ae80e8b4a1eb28abf1b6db4cb475"
   end
 
-  resource "provider-input-validator-wheelhouse-x86-64" do
-    url "https://github.com/GSA-TTS/agentic-coding-quickstart/releases/download/v4.2.1/provider-input-validator-wheelhouse-macos-x86_64.tar.gz"
-    sha256 "6368a3ffce3b8f74808e3f0da0812e319005babf82749d02e245ae6e9108dc56"
-  end
-
   def install
     libexec.install "acq", "acq.backends"
     (libexec/"scripts").install "scripts/setup-provider-input-validator",
                                 "scripts/provider-input-validator-requirements-macos.txt"
     resource("provider-input-validator-wheelhouse-arm64").stage do
       (libexec/"scripts/provider-input-validator-wheelhouse/macos-arm64").install Dir["*"]
-    end
-    resource("provider-input-validator-wheelhouse-x86-64").stage do
-      (libexec/"scripts/provider-input-validator-wheelhouse/macos-x86_64").install Dir["*"]
     end
     # Narrow wrapper: sets ACQ_PROVIDER_INPUT_BOOTSTRAP_PYTHON to the formula-pinned
     # Python 3.13 interpreter, then execs the real acq entry-point in libexec.
